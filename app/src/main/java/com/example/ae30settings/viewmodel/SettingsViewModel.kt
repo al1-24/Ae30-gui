@@ -83,6 +83,16 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun commitSystem() {
+        if (_busy.value) return
+        viewModelScope.launch {
+            _busy.value = true
+            repository.commitSystem()
+            _connectionStatus.value = "Réglages système sauvegardés"
+            _busy.value = false
+        }
+    }
+
     fun parametersFor(category: Category): List<ParameterDef> =
         Ae30Parameters.all.filter { it.category == category }
 }
