@@ -19,7 +19,7 @@ import kotlinx.coroutines.withTimeout
 sealed interface Ae30Error {
     data object NotConnected : Ae30Error
     data class ReadTimeout(val param: ParameterDef) : Ae30Error
-    data class SendFailed(val param: ParameterDef) : Ae30Error
+    data class SendFailed(val label: String) : Ae30Error
 }
 
 class SettingsRepository(private val midi: MidiConnectionManager) {
@@ -42,10 +42,10 @@ class SettingsRepository(private val midi: MidiConnectionManager) {
                     val def = Ae30Parameters.all.firstOrNull {
                         it.address.contentEquals(msg.address)
                     } ?: return@collect
-                    val data = msg.data.firstOrNull() ?: return@collect
-                    val signed = if (def.signed && data >= 0x40) data - 0x80 else data
-                    pending.remove(def.id)?.complete(signed)
-                    _values.value = _values.value + (def.id to signed)
+                    val wire = msg.data.firstOrNull() ?: return@collect
+                    val value = wire - def.displayOffset
+                    pending.remove(def.id)?.complete(value)
+                    _values.value = _values.value + (def.id to value)
                 }
             }
         }
@@ -61,7 +61,7 @@ class SettingsRepository(private val midi: MidiConnectionManager) {
     }
 
     suspend fun readAll(): Map<String, Int> {
-        val conn = midi.connection.value ?: run {
+        if (midi.connection.value == null) {
             _errors.tryEmit(Ae30Error.NotConnected)
             return emptyMap()
         }
@@ -79,13 +79,22 @@ class SettingsRepository(private val midi: MidiConnectionManager) {
     }
 
     suspend fun write(def: ParameterDef, value: Int): Boolean {
-        val wire = if (def.signed) value and 0x7F else value
+        val wire = value + def.displayOffset
         val msg = RolandSysex.dt1(Ae30Parameters.deviceId, def.address, intArrayOf(wire))
         val sent = midi.send(msg)
         if (!sent) {
-            _errors.tryEmit(Ae30Error.SendFailed(def))
+            _errors.tryEmit(Ae30Error.SendFailed(def.label))
         } else {
             _values.value = _values.value + (def.id to value)
+        }
+        return sent
+    }
+
+    suspend fun commitSystem(): Boolean {
+        val msg = RolandSysex.dt1(Ae30Parameters.deviceId, Ae30Parameters.SYSTEM_SAVE_ADDRESS, intArrayOf(0))
+        val sent = midi.send(msg)
+        if (!sent) {
+            _errors.tryEmit(Ae30Error.SendFailed("Sauvegarde System"))
         }
         return sent
     }

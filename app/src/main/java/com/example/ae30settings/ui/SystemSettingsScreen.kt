@@ -106,6 +106,12 @@ fun SystemSettingsScreen(
                     Text("Lire depuis l'AE-30")
                 }
             }
+            OutlinedButton(
+                onClick = { viewModel.commitSystem() },
+                enabled = !busy && selected != null
+            ) {
+                Text("Sauvegarder")
+            }
         }
     }
 }
